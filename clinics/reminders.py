@@ -58,6 +58,7 @@ def send_reminders(
             sms.send(normalise_phone(a.patient_phone), text)
         except Exception:
             logger.warning("SMS failed for appointment %s", a.appointment_id)
-        a.reminder_sent = True
-        sent += 1
+        else:
+            a.reminder_sent = True
+            sent += 1
     return sent

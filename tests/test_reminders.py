@@ -45,3 +45,60 @@ def test_sends_reminder_for_tomorrow():
 # that is down, or an appointment that was cancelled.
 # Run with:  python -m pytest tests/test_reminders.py -v
 # ---------------------------------------------------------------
+
+NOW = datetime(2026, 11, 16, 10, 0, tzinfo=BAGHDAD)
+TOMORROW = datetime(2026, 11, 17, 9, 0, tzinfo=BAGHDAD)
+
+
+def test_failed_sms_is_not_counted_or_marked():
+    store = BookingStore()
+    appointment = book(store, "DUH-1", TOMORROW, "Layla Hassan", "0750 123 4567")
+
+    sms = FakeSms(fail=True)
+    assert send_reminders(store.appointments.values(), sms, NOW) == 0
+    assert appointment.reminder_sent is False
+
+
+def test_one_failure_does_not_stop_other_reminders():
+    class FailsForOneNumber(FakeSms):
+        def send(self, to, text):
+            if to == "+9647501234567":
+                raise ConnectionError("SMS provider rejected the request")
+            super().send(to, text)
+
+    store = BookingStore()
+    failed = book(store, "DUH-1", TOMORROW, "Layla Hassan", "0750 123 4567")
+    succeeded = book(store, "DUH-2", TOMORROW, "Sara Ali", "0770 765 4321")
+
+    sms = FailsForOneNumber()
+    assert send_reminders(store.appointments.values(), sms, NOW) == 1
+    assert [to for to, _ in sms.sent] == ["+9647707654321"]
+    assert failed.reminder_sent is False
+    assert succeeded.reminder_sent is True
+
+
+def test_retry_after_failure_is_counted_once():
+    store = BookingStore()
+    book(store, "DUH-1", TOMORROW, "Layla Hassan", "0750 123 4567")
+    sms = FakeSms(fail=True)
+
+    assert send_reminders(store.appointments.values(), sms, NOW) == 0
+    sms.fail = False
+    assert send_reminders(store.appointments.values(), sms, NOW) == 1
+    assert send_reminders(store.appointments.values(), sms, NOW) == 0
+    assert len(sms.sent) == 1
+
+
+def test_failure_log_has_id_but_no_patient_details(caplog):
+    class LeakyErrorSms(FakeSms):
+        def send(self, to, text):
+            raise ConnectionError(f"could not send to {to} for Layla Hassan")
+
+    store = BookingStore()
+    appointment = book(store, "DUH-1", TOMORROW, "Layla Hassan", "0750 123 4567")
+
+    send_reminders(store.appointments.values(), LeakyErrorSms(), NOW)
+
+    assert appointment.appointment_id in caplog.text
+    assert "Layla" not in caplog.text
+    assert "7501234567" not in caplog.text
