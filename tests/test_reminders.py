@@ -1,7 +1,7 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from clinics.booking import BookingStore, book
+from clinics.booking import BookingStore, book, cancel
 from clinics.reminders import normalise_phone, send_reminders
 
 BAGHDAD = ZoneInfo("Asia/Baghdad")
@@ -102,3 +102,64 @@ def test_failure_log_has_id_but_no_patient_details(caplog):
     assert appointment.appointment_id in caplog.text
     assert "Layla" not in caplog.text
     assert "7501234567" not in caplog.text
+
+# ---------------------------------------------------------------
+# Step 2: cancelled / already-reminded appointments and window edges
+# ---------------------------------------------------------------
+
+
+def test_cancelled_appointment_gets_no_reminder():
+    store = BookingStore()
+    appointment = book(store, "DUH-1", TOMORROW, "Layla Hassan", "0750 123 4567")
+    cancel(store, appointment.appointment_id)
+
+    sms = FakeSms()
+    assert send_reminders(store.appointments.values(), sms, NOW) == 0
+    assert sms.sent == []
+    assert appointment.reminder_sent is False
+
+
+def test_already_reminded_appointment_is_skipped():
+    store = BookingStore()
+    appointment = book(store, "DUH-1", TOMORROW, "Layla Hassan", "0750 123 4567")
+    appointment.reminder_sent = True
+
+    sms = FakeSms()
+    assert send_reminders(store.appointments.values(), sms, NOW) == 0
+    assert sms.sent == []
+
+
+def _remind_for_start(starts_at):
+    store = BookingStore()
+    appointment = book(store, "DUH-1", starts_at, "Layla Hassan", "0750 123 4567")
+    sms = FakeSms()
+    count = send_reminders(store.appointments.values(), sms, NOW)
+    return count, appointment, sms
+
+
+def test_appointment_exactly_now_is_included():
+    count, appointment, sms = _remind_for_start(NOW)
+    assert count == 1
+    assert appointment.reminder_sent is True
+    assert len(sms.sent) == 1
+
+
+def test_appointment_exactly_24_hours_ahead_is_included():
+    count, appointment, sms = _remind_for_start(NOW + timedelta(hours=24))
+    assert count == 1
+    assert appointment.reminder_sent is True
+    assert len(sms.sent) == 1
+
+
+def test_appointment_just_before_now_is_skipped():
+    count, appointment, sms = _remind_for_start(NOW - timedelta(seconds=1))
+    assert count == 0
+    assert appointment.reminder_sent is False
+    assert sms.sent == []
+
+
+def test_appointment_just_after_24_hours_is_skipped():
+    count, appointment, sms = _remind_for_start(NOW + timedelta(hours=24, seconds=1))
+    assert count == 0
+    assert appointment.reminder_sent is False
+    assert sms.sent == []

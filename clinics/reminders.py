@@ -40,7 +40,9 @@ def due_reminders(
     return [
         a
         for a in appointments
-        if now <= a.starts_at <= window_end and not a.reminder_sent
+        if a.status == "booked"
+        and now <= a.starts_at <= window_end
+        and not a.reminder_sent
     ]
 
 
