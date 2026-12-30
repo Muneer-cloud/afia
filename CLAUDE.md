@@ -1,0 +1,8 @@
+- Run tests with python -m pytest -v.
+- Run ruff check . and bandit -r clinics -q.
+- Work on Task B1 only.
+- Keep existing tests and public behaviour unless the spec requires a change.
+- Use fake SMS clients for tests; never send real messages.
+- Do not log patient phone numbers or names.
+- Wait for my approval before each implementation step.
+- Never commit or push changes yourself.
