@@ -9,13 +9,13 @@ Make Afia's appointment reminders reliable by handling Bangladeshi phone numbers
 - Follow the existing BookingStore and FakeSms test patterns in `tests/test_reminders.py`.
 
 ## Behaviour
-- Match each appointment to its clinic. Use +964 for Asia/Baghdad and +880 for Asia/Dhaka. Preserve valid international country codes. If a local number has no supported clinic timezone, skip it and log the appointment ID.
+- Pass clinic records to `send_reminders` as a required `clinics` argument and match each appointment to its clinic. Use +964 for Asia/Baghdad and +880 for Asia/Dhaka. Remove formatting spaces and dashes, strip local leading zeroes before adding the country code, and normalize valid international + or 00 prefixes to + while keeping their country codes. If a local number has no supported clinic timezone, skip it and log the appointment ID.
 - Send reminders only for booked appointments starting between now and 24 hours ahead, inclusive, that have not already received a reminder.
-- Mark and count reminders only after a successful SMS request. Log failures using the appointment ID, leave failed reminders unsent for retry, and continue processing other appointments.
+- Mark and count reminders only after a successful SMS request (`SmsClient.send` returns without raising an exception, not confirmed delivery). Log failures using the appointment ID, leave failed reminders unsent for retry, and continue processing other appointments.
 
 ## Limits
 - Work on Task B1 only. Do not change booking, slot generation, donor reporting, or the database schema.
-- Do not add dependencies or send real SMS messages during tests.
+- Do not add dependencies or send real SMS messages during tests. Phone-number length validation and provider failures that do not raise an exception are outside B1.
 - Preserve existing Iraqi and international number behaviour. Do not log patient names or phone numbers.
 
 ## Acceptance criteria
