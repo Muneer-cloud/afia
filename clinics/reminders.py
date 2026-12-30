@@ -72,7 +72,7 @@ def send_reminders(
 
     `clinics` is used to pick the country code for local phone numbers. A local
     number whose clinic is unknown, or whose clinic timezone has no known country
-    code, is skipped and logged by appointment ID.
+    code, is skipped and logged without appointment identifiers.
     """
     clinics_by_id = {c.clinic_id: c for c in clinics}
     sent = 0
@@ -84,9 +84,8 @@ def send_reminders(
             country_code = clinic and COUNTRY_CODES_BY_TIMEZONE.get(clinic.timezone)
             if not country_code:
                 logger.warning(
-                    "Reminder skipped for appointment %s: unknown clinic or "
-                    "unsupported clinic timezone for a local phone number",
-                    a.appointment_id,
+                    "Reminder skipped: unknown clinic or unsupported clinic "
+                    "timezone for a local phone number"
                 )
                 continue
         text = (
@@ -96,7 +95,7 @@ def send_reminders(
         try:
             sms.send(normalise_phone(a.patient_phone, country_code), text)
         except Exception:
-            logger.warning("SMS failed for appointment %s", a.appointment_id)
+            logger.warning("SMS failed: reminder left unsent for retry")
         else:
             a.reminder_sent = True
             sent += 1

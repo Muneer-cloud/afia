@@ -98,7 +98,7 @@ def test_retry_after_failure_is_counted_once():
     assert len(sms.sent) == 1
 
 
-def test_failure_log_has_id_but_no_patient_details(caplog):
+def test_failure_log_has_reason_but_no_patient_details(caplog):
     class LeakyErrorSms(FakeSms):
         def send(self, to, text):
             raise ConnectionError(f"could not send to {to} for Layla Hassan")
@@ -108,7 +108,8 @@ def test_failure_log_has_id_but_no_patient_details(caplog):
 
     send_reminders(store.appointments.values(), LeakyErrorSms(), NOW, CLINICS)
 
-    assert appointment.appointment_id in caplog.text
+    assert "SMS failed" in caplog.text
+    assert appointment.appointment_id not in caplog.text
     assert "Layla" not in caplog.text
     assert "7501234567" not in caplog.text
 
@@ -240,7 +241,8 @@ def test_local_number_for_unknown_clinic_is_skipped_and_logged(caplog):
 
     assert sms.sent == []
     assert appointment.reminder_sent is False
-    assert appointment.appointment_id in caplog.text
+    assert "unknown clinic or unsupported clinic timezone" in caplog.text
+    assert appointment.appointment_id not in caplog.text
     assert "Layla" not in caplog.text
     assert "7501234567" not in caplog.text
 
@@ -255,7 +257,8 @@ def test_local_number_for_unsupported_timezone_is_skipped_and_logged(caplog):
 
     assert sms.sent == []
     assert appointment.reminder_sent is False
-    assert appointment.appointment_id in caplog.text
+    assert "unknown clinic or unsupported clinic timezone" in caplog.text
+    assert appointment.appointment_id not in caplog.text
     assert "Sam" not in caplog.text
     assert "7501234567" not in caplog.text
 
@@ -282,7 +285,8 @@ def test_mixed_successful_and_skipped_reminders(caplog):
     assert [a.reminder_sent for a in (iraqi, bangladeshi, international)] == [True] * 3
     assert unknown.reminder_sent is False
     assert unsupported.reminder_sent is False
-    assert unknown.appointment_id in caplog.text
-    assert unsupported.appointment_id in caplog.text
+    assert caplog.text.count("unknown clinic or unsupported clinic timezone") == 2
+    assert unknown.appointment_id not in caplog.text
+    assert unsupported.appointment_id not in caplog.text
     for private in ("Layla", "Rina", "Tom", "Omar", "Sam", "1112222", "3334444"):
         assert private not in caplog.text
