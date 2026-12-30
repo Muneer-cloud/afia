@@ -11,6 +11,7 @@ from datetime import datetime, timedelta
 from typing import Iterable, Protocol
 
 from clinics.booking import Appointment
+from clinics.slots import Clinic
 
 logger = logging.getLogger(__name__)
 
@@ -19,8 +20,23 @@ class SmsClient(Protocol):
     def send(self, to: str, text: str) -> None: ...
 
 
-def normalise_phone(phone: str) -> str:
-    """Turns a local phone number into international format for the SMS provider.
+COUNTRY_CODES_BY_TIMEZONE = {
+    "Asia/Baghdad": "+964",
+    "Asia/Dhaka": "+880",
+}
+
+
+def is_international(phone: str) -> bool:
+    """True if the number already starts with + or 00 (a country code is present)."""
+    stripped = phone.strip()
+    return stripped.startswith("+") or stripped.startswith("00")
+
+
+def normalise_phone(phone: str, country_code: str = "+964") -> str:
+    """Turns a phone number into international format for the SMS provider.
+
+    Numbers starting with + or 00 keep their own country code. Local numbers
+    get `country_code` (Iraq, +964, by default).
 
     "0750 123 4567" -> "+9647501234567"
     """
@@ -29,7 +45,7 @@ def normalise_phone(phone: str) -> str:
         return "+" + digits
     if digits.startswith("00"):
         return "+" + digits[2:]
-    return "+964" + digits.lstrip("0")
+    return country_code + digits.lstrip("0")
 
 
 def due_reminders(
@@ -40,24 +56,47 @@ def due_reminders(
     return [
         a
         for a in appointments
-        if now <= a.starts_at <= window_end and not a.reminder_sent
+        if a.status == "booked"
+        and now <= a.starts_at <= window_end
+        and not a.reminder_sent
     ]
 
 
 def send_reminders(
-    appointments: Iterable[Appointment], sms: SmsClient, now: datetime
+    appointments: Iterable[Appointment],
+    sms: SmsClient,
+    now: datetime,
+    clinics: Iterable[Clinic],
 ) -> int:
-    """Sends reminders and returns how many were sent."""
+    """Sends reminders and returns how many were sent.
+
+    `clinics` is used to pick the country code for local phone numbers. A local
+    number whose clinic is unknown, or whose clinic timezone has no known country
+    code, is skipped and logged without appointment identifiers.
+    """
+    clinics_by_id = {c.clinic_id: c for c in clinics}
     sent = 0
     for a in due_reminders(appointments, now):
+        if is_international(a.patient_phone):
+            country_code = ""  # not used: the number carries its own country code
+        else:
+            clinic = clinics_by_id.get(a.clinic_id)
+            country_code = clinic and COUNTRY_CODES_BY_TIMEZONE.get(clinic.timezone)
+            if not country_code:
+                logger.warning(
+                    "Reminder skipped: unknown clinic or unsupported clinic "
+                    "timezone for a local phone number"
+                )
+                continue
         text = (
             f"Afia clinic reminder: your appointment is at "
             f"{a.starts_at:%H:%M} on {a.starts_at:%d %B}."
         )
         try:
-            sms.send(normalise_phone(a.patient_phone), text)
+            sms.send(normalise_phone(a.patient_phone, country_code), text)
         except Exception:
-            logger.warning("SMS failed for appointment %s", a.appointment_id)
-        a.reminder_sent = True
-        sent += 1
+            logger.warning("SMS failed: reminder left unsent for retry")
+        else:
+            a.reminder_sent = True
+            sent += 1
     return sent
